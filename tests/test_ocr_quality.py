@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "pdf_automation_v6.2.py"
 SETUP_PATH = Path(__file__).resolve().parents[1] / "setup_installed_app.ps1"
+BOOTSTRAP_PATH = SETUP_PATH.with_name("bootstrap.ps1")
 INSTALLER_PATH = Path(__file__).resolve().parents[1] / "installer" / "PDFConvertOCR.iss"
 METADATA_PATH = Path(__file__).resolve().parents[1] / "app_metadata.json"
 POLICY_PATH = Path(__file__).resolve().parents[1] / "trusted-artifacts.json"
@@ -69,11 +70,17 @@ class OcrQualityTests(unittest.TestCase):
     def test_packaged_runtime_includes_and_verifies_tkinter(self):
         setup_script = SETUP_PATH.read_text(encoding="utf-8")
         self.assertIn('"tcltk.msi"', setup_script)
-        self.assertIn('import tkinter, pymupdf, ocrmypdf', setup_script)
+        self.assertIn('& $PythonExe -I -c "import platform;', setup_script)
+        self.assertIn('& $PythonExe -I -m pip install', setup_script)
+        self.assertIn('& $PythonExe -I -c "import tkinter, pymupdf, ocrmypdf;', setup_script)
         self.assertIn("Assert-FileSha256 -Path $PythonInstaller", setup_script)
         self.assertIn("Remove-Item -LiteralPath $PythonDir -Recurse -Force", setup_script)
         self.assertIn('Start-Process -FilePath $WindowsInstaller', setup_script)
-        self.assertIn('& $PythonExe -m ensurepip --upgrade', setup_script)
+        self.assertIn('& $PythonExe -I -m ensurepip --upgrade', setup_script)
+
+    def test_source_bootstrap_verifies_imports_in_isolated_mode(self):
+        bootstrap_script = BOOTSTRAP_PATH.read_text(encoding="utf-8")
+        self.assertIn('& $PythonExe -I -c "import pymupdf, ocrmypdf;', bootstrap_script)
 
     def test_installer_propagates_runtime_setup_failures(self):
         installer_script = INSTALLER_PATH.read_text(encoding="utf-8")
@@ -95,8 +102,8 @@ class OcrQualityTests(unittest.TestCase):
         policy = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
         lock = LOCK_PATH.read_text(encoding="utf-8")
 
-        self.assertEqual(metadata["appVersion"], "6.2.2")
-        self.assertEqual(metadata["displayVersion"], "6.2.2")
+        self.assertEqual(metadata["appVersion"], "6.2.3")
+        self.assertEqual(metadata["displayVersion"], "6.2.3")
         self.assertEqual(metadata["menuLabel"], "Convert to OCR (v6.2)")
         self.assertEqual(metadata["contextVerb"], "ConvertToOCRv6.2")
         self.assertEqual(policy["runtimes"]["ghostscript"]["version"], "10.08.0")

@@ -106,7 +106,7 @@ Invoke-IsolatedPip -Arguments @(
     "install", "--require-hashes", "--only-binary=:all:", "-r", $RequirementsLock
 )
 
-& $PythonExe -c "import pymupdf, ocrmypdf; print('Runtime OK')"
+& $PythonExe -I -c "import pymupdf, ocrmypdf; print('Runtime OK')"
 if ($LASTEXITCODE -ne 0) {
     throw "Runtime import verification failed with exit code $LASTEXITCODE."
 }

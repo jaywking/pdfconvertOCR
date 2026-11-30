@@ -411,6 +411,30 @@ class SafetyReliabilityTests(unittest.TestCase):
         self.assertFalse(list(self.root.glob(".*.pdf")))
         self.assertFalse(list((self.root / "Originals").glob("*.pdf")) if (self.root / "Originals").exists() else [])
 
+    def test_textless_artwork_passes_when_visual_content_is_preserved(self) -> None:
+        source = self.root / "Artwork.pdf"
+        with fitz.open() as doc:
+            page = doc.new_page()
+            page.draw_rect(fitz.Rect(100, 100, 300, 300), color=(0, 0, 0), fill=(0, 0, 0))
+            doc.save(source)
+        output = self.root / "Artwork_OCR.pdf"
+        shutil.copy2(source, output)
+
+        self.assertEqual(app.validate_ocr_text(source, output), (True, None, 0))
+
+    def test_textless_artwork_fails_when_visual_content_disappears(self) -> None:
+        source = self.root / "LostArtwork.pdf"
+        with fitz.open() as doc:
+            page = doc.new_page()
+            page.draw_rect(fitz.Rect(100, 100, 300, 300), color=(0, 0, 0), fill=(0, 0, 0))
+            doc.save(source)
+        output = self.root / "LostArtwork_OCR.pdf"
+        make_pdf(output, "")
+
+        valid, error, _ = app.validate_ocr_text(source, output)
+        self.assertFalse(valid)
+        self.assertIn("OCR text missing", error)
+
     def test_mismatched_ocr_page_count_keeps_source_and_existing_outputs(self) -> None:
         source = self.root / "Mismatch.pdf"
         make_pdf(source)

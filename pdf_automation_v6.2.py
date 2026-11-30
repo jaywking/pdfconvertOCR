@@ -113,6 +113,50 @@ class ProcessResult:
     page_numbered: bool = False
     archival_output: bool = False
     error: str | None = None
+    text_pages: int | None = None
+
+
+class ExplorerDisplay:
+    """Report conversion progress and the result in the Explorer console."""
+
+    def __init__(self, source: Path) -> None:
+        self.step_active = False
+        self.failure_message = "See the log for details."
+        print(f"PDFConvertOCR\n{source.name}\n", flush=True)
+
+    def step(self, label: str) -> None:
+        self.finish_step()
+        print(f"{label} ... ", end="", flush=True)
+        self.step_active = True
+
+    def finish_step(self, success: bool = True) -> None:
+        if self.step_active:
+            print("done" if success else "failed", flush=True)
+            self.step_active = False
+
+    def show_result(self, result: ProcessResult, archive_dir: Path) -> None:
+        self.finish_step(result.status == "ok")
+        if result.output_path:
+            page_label = "page" if result.pages == 1 else "pages"
+            page_count = f"{result.pages} {page_label}"
+            if result.text_pages == result.pages:
+                page_count = f"{result.pages} searchable {page_label}"
+            elif result.text_pages is not None:
+                page_count += f" ({result.text_pages} searchable)"
+            print(f"\nConversion complete - {page_count} - {result.duration_s:.1f} seconds")
+            print(f"Saved: {Path(result.output_path).name}")
+            if result.status != "ok":
+                print("Warning: Could not finish handling the original. See the log for details.")
+            elif result.original_action == "keep":
+                print("Original kept in place.")
+            else:
+                action = "moved" if result.original_action == "move" else "copied"
+                print(f"Original {action} to: {archive_dir.name}")
+        else:
+            print(f"\nConversion failed - {result.duration_s:.1f} seconds")
+            print(self.failure_message)
+            if result.source_bytes is not None:
+                print("\nOriginal left in place. No output was created.")
 
 
 def build_config() -> AppConfig:
@@ -136,18 +180,20 @@ def ensure_runtime_dirs(config: AppConfig) -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def configure_logging(config: AppConfig) -> None:
+def configure_logging(config: AppConfig, *, explorer: bool = False) -> Path:
     """Configure per-run logging after runtime paths are known."""
-    log_file = config.log_dir / datetime.now().strftime("log_%Y-%m-%d_%H%M.txt")
+    name_format = "log_%Y-%m-%d_%H%M%S_%f.txt" if explorer else "log_%Y-%m-%d_%H%M.txt"
+    log_file = config.log_dir.absolute() / datetime.now().strftime(name_format)
+    handlers: list[logging.Handler] = [logging.FileHandler(log_file, encoding="utf-8")]
+    if not explorer:
+        handlers.append(logging.StreamHandler())
     logging.basicConfig(
-        level=logging.INFO,
+        level=logging.DEBUG if explorer else logging.INFO,
         format="%(asctime)s - %(levelname)s - %(message)s",
-        handlers=[
-            logging.FileHandler(log_file, encoding="utf-8"),
-            logging.StreamHandler()
-        ],
+        handlers=handlers,
         force=True,
     )
+    return log_file
 
 # ---------- Helper functions ----------
 _illegal = re.compile(r'[<>:"/\\|?*]')
@@ -464,6 +510,15 @@ def is_pdf_locked(path: Path) -> bool:
         return False
 
 
+def unreadable_pdf(path: Path) -> bool:
+    """Identify an unreadable PDF after an OCR failure."""
+    try:
+        with fitz.open(path) as doc:
+            return not doc.is_encrypted and doc.page_count == 0
+    except fitz.FileDataError:
+        return True
+
+
 def parse_tesseract_languages(output: str) -> tuple[str, ...]:
     """Extract OCR language codes from `tesseract --list-langs` output."""
     languages: list[str] = []
@@ -600,7 +655,10 @@ def unlock_pdf(src: str, dst: str, tools: RuntimeTools) -> None:
     cmd = [tools.ghostscript, "-o", dst, "-sDEVICE=pdfwrite",
            "-dPDFSETTINGS=/default", src]
     try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=GS_TIMEOUT_SECS, encoding='utf-8')
+        result = subprocess.run(
+            cmd, check=True, capture_output=True, text=True, timeout=GS_TIMEOUT_SECS, encoding="utf-8",
+        )
+        logging.debug("Ghostscript STDOUT: %s\nGhostscript STDERR: %s", result.stdout, result.stderr)
         logging.info("✅ Unlock complete")
     except subprocess.CalledProcessError as e:
         logging.error(f"❌ Ghostscript failed on {src}.\n" 
@@ -643,6 +701,7 @@ def ocr_pdf(
         options.preset.key,
         "+".join(options.languages),
     )
+    logging.debug("OCRmyPDF command: %s", subprocess.list2cmdline(cmd))
     try:
         result = subprocess.run(
             cmd,
@@ -653,6 +712,7 @@ def ocr_pdf(
             errors="replace",  # tolerate non-UTF8 output from child process
             timeout=OCR_TIMEOUT_SECS,
         )
+        logging.debug("OCRmyPDF STDOUT: %s\nOCRmyPDF STDERR: %s", result.stdout, result.stderr)
         if "skipping all processing" in result.stdout:
             logging.info("PDF is already searchable. OCR not required.")
         else:
@@ -834,8 +894,25 @@ def page_is_nonblank(page: fitz.Page) -> bool:
     )
 
 
+def artwork_is_preserved(source_page: fitz.Page, ocr_page: fitz.Page) -> bool:
+    """Allow textless artwork only when the rendered page still resembles its source."""
+    if source_page.get_text("text").strip():
+        return False
+    source = source_page.get_pixmap(matrix=fitz.Matrix(0.5, 0.5), colorspace=fitz.csGRAY, alpha=False)
+    output = ocr_page.get_pixmap(matrix=fitz.Matrix(0.5, 0.5), colorspace=fitz.csGRAY, alpha=False)
+    if (source.width, source.height) != (output.width, output.height):
+        return False
+    source_pixels, output_pixels = source.samples, output.samples
+    # A blank replacement loses the visible strokes even on a mostly white drawing.
+    source_ink = sum(pixel < 245 for pixel in source_pixels)
+    output_ink = sum(pixel < 245 for pixel in output_pixels)
+    if source_ink and output_ink < source_ink * 0.5:
+        return False
+    return sum(abs(a - b) for a, b in zip(source_pixels, output_pixels)) / len(source_pixels) < 15
+
+
 def validate_ocr_text(source_pdf: Path, ocr_pdf_path: Path) -> tuple[bool, str | None, int]:
-    """Require OCR text for each non-blank source page before page numbers are added."""
+    """Require existing text and preserve textless artwork before page numbers are added."""
     try:
         with fitz.open(source_pdf) as source_doc, fitz.open(ocr_pdf_path) as ocr_doc:
             if len(source_doc) != len(ocr_doc):
@@ -846,7 +923,10 @@ def validate_ocr_text(source_pdf: Path, ocr_pdf_path: Path) -> tuple[bool, str |
                 if extracted:
                     text_pages += 1
                 if page_is_nonblank(source_page) and not extracted:
-                    return False, f"OCR text missing on non-blank page {index}", text_pages
+                    if artwork_is_preserved(source_page, ocr_page):
+                        logging.warning("Page %s has no recognized text; visual artwork was preserved.", index)
+                    else:
+                        return False, f"OCR text missing on non-blank page {index}", text_pages
             return True, None, text_pages
     except Exception as exc:
         return False, f"Could not validate OCR text: {exc}", 0
@@ -883,6 +963,8 @@ def _process_one_pdf(
     tools: RuntimeTools,
     original_action: str = "move",
     conversion_options: ConversionOptions | None = None,
+    *,
+    explorer: ExplorerDisplay | None = None,
 ) -> ProcessResult:
     """Create a verified OCR output, then apply the requested source-file action."""
     source_path = lexical_absolute_path(source_path)
@@ -890,6 +972,7 @@ def _process_one_pdf(
     success = False
     error: str | None = None
     pages: int | None = None
+    text_pages: int | None = None
     unlocked = False
     source_bytes: int | None = None
     output_path: Path | None = None
@@ -904,6 +987,8 @@ def _process_one_pdf(
         source_bytes = source_stat.st_size
     except Exception as exc:
         error = str(exc)
+        if explorer:
+            explorer.failure_message = "Could not access the selected PDF. Check the file and try again."
         logging.error("Rejected PDF input '%s': %s", source_path, exc)
         duration = time.monotonic() - start_time
         logging.info(
@@ -942,24 +1027,39 @@ def _process_one_pdf(
                 source_snapshot,
                 ns=(source_stat.st_atime_ns, source_stat.st_mtime_ns),
             )
+            if explorer:
+                explorer.step("Checking PDF permissions (PyMuPDF)")
             if is_pdf_locked(source_snapshot):
+                if explorer:
+                    explorer.step("Unlocking PDF (Ghostscript)")
                 unlock_pdf(str(source_snapshot), str(unlocked_pdf), tools)
                 work_file = unlocked_pdf
                 unlocked = True
             else:
                 logging.info(f"PDF '{source_path.name}' not locked; skipping unlock step")
 
+            if explorer:
+                explorer.step("Converting PDF (OCRmyPDF)")
             ocr_ok, ocr_err = ocr_pdf(str(work_file), str(ocr_staged_pdf), tools, conversion_options)
             if not ocr_ok:
                 error = ocr_err or "OCR failed"
                 logging.error(f"OCR step failed for {source_path.name}: {error}")
+                if explorer and unreadable_pdf(work_file):
+                    explorer.failure_message = (
+                        "The PDF is incomplete or damaged.\n"
+                        "Re-save it or download a fresh copy, then try again."
+                    )
             else:
+                if explorer:
+                    explorer.step("Verifying searchable text (PyMuPDF)")
                 text_ok, text_error, text_pages = validate_ocr_text(work_file, ocr_staged_pdf)
                 if not text_ok:
                     error = text_error or "OCR text validation failed"
                 else:
                     staged_final_pdf = ocr_staged_pdf
                     if conversion_options.preset.add_page_numbers:
+                        if explorer:
+                            explorer.step("Adding page numbers (PyMuPDF)")
                         if not add_page_numbers(ocr_staged_pdf, numbered_staged_pdf):
                             error = "Page numbering failed"
                         else:
@@ -968,6 +1068,8 @@ def _process_one_pdf(
                     if error:
                         pass
                     else:
+                        if explorer:
+                            explorer.step("Verifying output (PyMuPDF)")
                         preserve_modified_time(staged_final_pdf, source_stat)
                         with fitz.open(work_file) as doc:
                             pages = len(doc)
@@ -987,6 +1089,8 @@ def _process_one_pdf(
                                 source_path, source_identity, "output publication"
                             )
                             verified = True
+                            if explorer:
+                                explorer.finish_step()
                             output_path = publish_staged_output(
                                 staged_final_pdf,
                                 output_dir,
@@ -1044,6 +1148,7 @@ def _process_one_pdf(
         page_numbered=page_numbered,
         archival_output=conversion_options.preset.archival,
         error=error,
+        text_pages=text_pages,
     )
 
 
@@ -1097,7 +1202,9 @@ def process_single(
     tools: RuntimeTools,
     original_action: str,
     conversion_options: ConversionOptions,
-) -> None:
+    *,
+    explorer: ExplorerDisplay | None = None,
+) -> ProcessResult:
     """Process one PDF in place using the requested source-file policy."""
     base_dir = file_path.parent
     originals = base_dir / "Originals"
@@ -1109,8 +1216,12 @@ def process_single(
         tools,
         original_action,
         conversion_options,
+        explorer=explorer,
     )
     log_run_summary([result])
+    if explorer:
+        explorer.show_result(result, originals)
+    return result
 
 
 def process_batch(
@@ -1178,7 +1289,7 @@ def process_batch(
     log_run_summary(results)
 
 # ---------- Main dispatcher ----------
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Unlock and OCR PDFs while safely handling originals."
     )
@@ -1202,22 +1313,55 @@ def main() -> None:
         action="store_true",
         help="Do not show the conversion options prompt for selected files.",
     )
+    parser.add_argument("--explorer", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("pdf_files", nargs="*", type=Path, help="PDF files to process in place.")
     options = parser.parse_args()
+    if options.explorer and len(options.pdf_files) != 1:
+        parser.error("Select one PDF file for Explorer conversion.")
 
+    explorer = ExplorerDisplay(options.pdf_files[0]) if options.explorer else None
     config = build_config()
     try:
         ensure_runtime_dirs(config)
-        configure_logging(config)
+        log_file = configure_logging(config, explorer=options.explorer)
     except UnsafePdfInputError as exc:
-        print(f"Unsafe runtime directory: {exc}", file=sys.stderr)
-        return
+        if explorer is None:
+            print(f"Unsafe runtime directory: {exc}", file=sys.stderr)
+            return 0
+        print(f"Conversion could not start. Unsafe runtime directory: {exc}")
+        return 1
+    except OSError as exc:
+        if explorer is None:
+            raise
+        print(f"Conversion could not start. Could not prepare the log folder: {exc}")
+        return 1
 
+    try:
+        if explorer:
+            fitz.set_messages(pylogging=True, pylogging_name="PyMuPDF", pylogging_level=logging.WARNING)
+            fitz.TOOLS.mupdf_display_warnings(True)
+        exit_code = run_conversion(config, options, explorer)
+        return exit_code if explorer else 0
+    except Exception:
+        if explorer is None:
+            raise
+        logging.exception("Unexpected conversion error")
+        explorer.finish_step(False)
+        print("\nConversion stopped unexpectedly. See the log for details.")
+        return 1
+    finally:
+        if explorer:
+            print(f"\nLog: {log_file}")
+
+
+def run_conversion(config: AppConfig, options: argparse.Namespace, explorer: ExplorerDisplay | None) -> int:
     logging.info("🚀 PDF Automation start (v6)")
 
     tools = check_dependencies(config)
     if tools is None:
-        return  # Exit if dependencies are not met
+        if explorer:
+            print("Conversion could not start. A required tool is missing. See the log for details.")
+        return 1
 
     pdf_args = options.pdf_files
     try:
@@ -1229,29 +1373,41 @@ def main() -> None:
         )
     except (RuntimeError, ValueError) as exc:
         logging.error("Could not resolve OCR options: %s", exc)
-        return
+        if explorer:
+            print("Conversion could not start. Check the conversion options and see the log for details.")
+        return 1
     if conversion_options is None:
         logging.info("Conversion cancelled before any files were changed.")
-        return
+        if explorer:
+            print("Conversion cancelled.")
+        return 0
 
+    exit_code = 0
     if pdf_args:
         for p in pdf_args:
             if p.suffix.lower() != ".pdf":
                 logging.error("Not a PDF file: %s", p)
+                if explorer:
+                    print("Conversion could not start. Select a PDF file and try again.")
+                exit_code = 1
             else:
                 selected_path = lexical_absolute_path(p)
                 logging.info(f"Single-file mode on: {selected_path!s}")
-                process_single(
+                result = process_single(
                     selected_path,
                     tools,
                     options.original_action,
                     conversion_options,
+                    explorer=explorer,
                 )
+                if result.status != "ok":
+                    exit_code = 1
     else:
         # No args → legacy batch mode
         process_batch(config, tools, options.original_action, conversion_options)
 
     logging.info("🏁 Finished")
+    return exit_code
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

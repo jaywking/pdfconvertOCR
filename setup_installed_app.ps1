@@ -95,18 +95,18 @@ if (-not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
     throw "Python runtime was not installed at $PythonExe"
 }
 Assert-AuthenticodeSigner -Path $PythonExe -SubjectContains $Policy.python.signerSubjectContains -Label "installed Python runtime"
-$installedVersion = & $PythonExe -c "import platform; print(platform.python_version())"
+$installedVersion = & $PythonExe -I -c "import platform; print(platform.python_version())"
 if ($LASTEXITCODE -ne 0 -or $installedVersion -ne $Policy.python.version) {
     throw "Installed Python version $installedVersion does not match approved version $($Policy.python.version)."
 }
 
-& $PythonExe -m ensurepip --upgrade
+& $PythonExe -I -m ensurepip --upgrade
 if ($LASTEXITCODE -ne 0) {
     throw "pip bootstrap failed with exit code $LASTEXITCODE."
 }
 
 Write-Host "Installing verified Python packages from the offline wheelhouse..."
-& $PythonExe -m pip install `
+& $PythonExe -I -m pip install `
     --no-index `
     --find-links $Wheelhouse `
     --require-hashes `
@@ -118,7 +118,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Verifying runtime imports..."
-& $PythonExe -c "import tkinter, pymupdf, ocrmypdf; print('Runtime OK')"
+& $PythonExe -I -c "import tkinter, pymupdf, ocrmypdf; print('Runtime OK')"
 if ($LASTEXITCODE -ne 0) {
     throw "Runtime verification failed with exit code $LASTEXITCODE."
 }

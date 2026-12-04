@@ -4,6 +4,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($VerifyOnly -and $Recreate) {
+    throw "-VerifyOnly cannot be combined with -Recreate."
+}
+
 if (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $true
 }
@@ -66,13 +70,19 @@ function Invoke-IsolatedPip {
     }
 }
 
-$SourcePython = Get-ApprovedSourcePython
-New-Item -ItemType Directory -Path $VenvRoot -Force | Out-Null
-if ($Recreate -and (Test-Path -LiteralPath $VenvPath)) {
-    Remove-Item -LiteralPath $VenvPath -Recurse -Force
+if ($VerifyOnly -and -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
+    throw "Project Python not found at $PythonExe. Run bootstrap.ps1 without -VerifyOnly to create the project environment."
 }
-if (-not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
-    New-ProjectVenv -TargetPath $VenvPath -SourcePython $SourcePython
+
+$SourcePython = Get-ApprovedSourcePython
+if (-not $VerifyOnly) {
+    New-Item -ItemType Directory -Path $VenvRoot -Force | Out-Null
+    if ($Recreate -and (Test-Path -LiteralPath $VenvPath)) {
+        Remove-Item -LiteralPath $VenvPath -Recurse -Force
+    }
+    if (-not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
+        New-ProjectVenv -TargetPath $VenvPath -SourcePython $SourcePython
+    }
 }
 if (-not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
     throw "Virtual environment was not created at $VenvPath"

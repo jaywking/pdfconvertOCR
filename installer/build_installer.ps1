@@ -209,7 +209,9 @@ function Invoke-TrustedPipDownload {
     }
 }
 
-New-Item -ItemType Directory -Path $VendorRoot, $CacheRoot, $DistRoot -Force | Out-Null
+if (-not $VerifyOnly) {
+    New-Item -ItemType Directory -Path $VendorRoot, $CacheRoot, $DistRoot -Force | Out-Null
+}
 $Iscc = Resolve-TrustedExecutable `
     -CandidatePaths $Policy.buildTools.iscc.candidatePaths `
     -SignerSubjectContains $Policy.buildTools.iscc.signerSubjectContains `

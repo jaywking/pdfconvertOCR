@@ -1,4 +1,4 @@
-# PDFConvertOCR 6.2.2
+# PDFConvertOCR 6.2.3
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
@@ -17,8 +17,8 @@ For most users, install the packaged application:
 
 PDFConvertOCR requires Windows 10 or 11.
 
-1. Open the [PDFConvertOCR 6.2.2 release](https://github.com/jaywking/pdfconvertOCR/releases/tag/v6.2.2).
-2. Download `PDFConvertOCR-Setup-v6.2.2.exe`.
+1. Open the [PDFConvertOCR 6.2.3 release](https://github.com/jaywking/pdfconvertOCR/releases/tag/v6.2.3).
+2. Download `PDFConvertOCR-Setup-v6.2.3.exe`.
 3. Run the installer.
 4. Right-click a PDF in File Explorer and choose **Convert to OCR (v6.2)**.
 
@@ -270,7 +270,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\build_installer.
 The build writes the two payload assets:
 
 ```text
-dist\PDFConvertOCR-Setup-v6.2.2.exe
+dist\PDFConvertOCR-Setup-v6.2.3.exe
 dist\ghostscript-10.08.0.tar.xz
 ```
 
@@ -282,7 +282,7 @@ from the pinned Artifex URL and must match the SHA-256 in
 The packaged runtime is Python 3.14.7. The build derives the CPython feature
 and ABI wheel target from that version, removes prior staged vendor trees, and
 installs only the complete hash-locked offline dependency set. Tcl/Tk is
-included for the Explorer conversion-options window. The v6.2.2 dependency set
+included for the Explorer conversion-options window. The v6.2.3 dependency set
 includes OCRmyPDF 17.13.0, pikepdf 10.16.0, fpdf2 2.8.9, and PyMuPDF 1.28.2.
 `pi-heif` is not included because HEIC input is outside PDFConvertOCR's accepted
 input formats.
@@ -291,6 +291,23 @@ When intentionally changing a dependency, Python version, native runtime, or
 build tool, independently verify its provenance, update the appropriate lock or
 policy entry, rebuild the payload, and review the resulting diff. Never change
 a digest solely to make an unexpected file pass.
+
+### Pre-release checklist
+
+1. Compare `app_metadata.json`, the README download instructions, the installer
+   filename in `RIGHT_CLICK_CONTEXT_MENU.md`, and the intended GitHub tag.
+   Check that the packaged README and context-menu guide match the source used
+   for the build. The Explorer menu label uses the v6.2 feature line.
+2. Run the unit tests with the project interpreter and run `tests/release_smoke.py`
+   with the staged Ghostscript, Tesseract, and pngquant executables. Exercise the
+   registered Explorer command with disposable PDFs for success, cancellation,
+   and failure. Check the output and the handling of the original in each case.
+3. Scan the resolved `requirements-lock.txt` with OSV-Scanner. Confirm that it
+   found all pinned packages, and review advisories for the bundled native
+   runtimes separately. Run a redacted Gitleaks scan of the release checkout.
+4. Compare the installer and Ghostscript source archive with `SHA256SUMS.txt`.
+   After publication, confirm the GitHub tag points to the tested commit and
+   that the published asset names and digests match the local build.
 
 ## Security and integrity model
 

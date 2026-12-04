@@ -5,7 +5,7 @@ This project implements the Explorer right-click action with these pieces:
 1. A Windows Registry shell verb for `.pdf` files.
 2. A batch wrapper that receives the selected PDF path from Explorer.
 3. The Python script's single-file mode and conversion-options prompt.
-4. Runtime tools available either globally or from the packaged install's `vendor\` folder.
+4. Native OCR tools from the documented system locations or the packaged install's `vendor\` folder.
 
 ## Files involved
 
@@ -28,7 +28,7 @@ This project implements the Explorer right-click action with these pieces:
 For non-technical users, the preferred path is the Inno Setup installer:
 
 ```text
-PDFConvertOCR-Setup-v6.2.2.exe
+PDFConvertOCR-Setup-v6.2.3.exe
 ```
 
 That installer copies the app to:
@@ -84,7 +84,10 @@ The installer uses this user-level registry path:
 HKCU\Software\Classes\SystemFileAssociations\.pdf\shell\ConvertToOCRv6.2
 ```
 
-Using `HKCU` keeps the install scoped to the current Windows user and usually avoids needing an elevated terminal. The source-checkout installer still expects dependencies to be installed globally or available through `bootstrap.ps1`.
+Using `HKCU` keeps the install scoped to the current Windows user and usually
+avoids needing an elevated terminal. The source checkout uses Python packages
+from `C:\LocalVenvs\pdfconvertOCR` and Ghostscript, Tesseract, and pngquant from
+their documented system locations.
 
 `bootstrap.ps1` accepts only the source Python and project-environment identity
 recorded in `trusted-artifacts.json`; it does not fall back to another Python on

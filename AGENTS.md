@@ -1,8 +1,8 @@
 <!-- BEGIN DEV-TOOLBOX -->
 <!--
 Source: dev-toolbox/standards/AGENTS.md
-Standard-Version: 1.2.0
-Last-Updated: 2026-08-16
+Standard-Version: 1.3.1
+Last-Updated: 2026-11-03
 Managed-By: dev-toolbox
 Managed-Mode: ManagedBlock
 Local-Overrides: Project AGENTS.md content outside this block and PROJECT_CONTEXT.md
@@ -13,6 +13,20 @@ Local-Overrides: Project AGENTS.md content outside this block and PROJECT_CONTEX
 These rules apply only when they fit the project and the user's current request.
 Project-specific instructions outside the managed block take precedence when
 they are more specific and do not conflict with user instructions.
+
+## Authorization and Follow-Through
+
+- For reviews, assessments, investigations, diagnoses, and comparisons, stay
+  read-only unless the user explicitly authorizes a specific change. Do not
+  modify files, install or update software or dependencies, change environments,
+  commit, push, deploy, submit forms, or alter live systems as part of a review.
+- Treat "implement" or "go ahead" as authorization for the specific change
+  discussed. Complete that scoped work through appropriate validation without
+  repeatedly requesting permission for actions already covered by the approval.
+- Treat each approval as limited to the action discussed. Commit, push, and
+  deployment require user authorization that explicitly covers those actions.
+- The user's explicit instructions take precedence over skill guidelines.
+  A skill's suggested workflow does not expand the scope of authorized work.
 
 ## Evidence and Scope
 
@@ -77,11 +91,16 @@ they are more specific and do not conflict with user instructions.
 ## Validation and Handoff
 
 - Run checks proportional to the risk of the change, including focused tests,
-  static checks, build checks, or smoke tests as applicable.
+  static checks, build checks, or smoke tests as applicable. Complete required
+  checks. Once they pass, broaden or repeat testing only when new changes,
+  failures, or unresolved concerns justify it.
 - When uncertain, inspect official documentation, relevant changelogs, and
   upstream issues before changing established behavior.
 - Report what changed, what was verified, what remains deferred, and any state
   that was not verified live.
+- Distinguish local validation, commit/push, deployment, and live verification.
+  Report each stage only when supported by evidence; success at one stage does
+  not establish success at a later stage.
 
 ## Shared Workstation Toolbox
 
@@ -125,7 +144,7 @@ Toolbox-managed local tools:
   This shared venv is for workstation/ad hoc use only. If a project owns OCR
   behavior, add and pin `paddlepaddle`, `paddleocr`, or related packages in that
   project's dependency files instead of relying on the shared venv. The
-  validated local runtime is Python `3.13.14`, `paddlepaddle==3.3.0`,
+  validated local runtime is Python `3.13.15`, `paddlepaddle==3.3.0`,
   `paddleocr==3.7.0`, CPU path. Avoid Python `3.14` for PaddlePaddle until its
   normal wheel path supports it.
 
@@ -243,9 +262,12 @@ Cloud Build log streaming:
 gcloud beta builds log --stream BUILD_ID --region REGION
 ```
 
-- If live streaming reports that the `grpc` module is missing, install
-  `grpcio` for Cloud SDK's Python interpreter and enable site packages for the
-  current shell before retrying:
+- If live streaming reports that the `grpc` module is missing, explain the
+  problem and obtain explicit approval before installing `grpcio` or changing
+  Cloud SDK's Python configuration. Continue any other authorized checks that
+  do not require it.
+- Only after approval for this repair, install `grpcio` for Cloud SDK's Python
+  interpreter and enable site packages for the current shell before retrying:
 
 ```powershell
 $cloudSdkPython = gcloud info --format="value(basic.python_location)"
@@ -273,8 +295,14 @@ Safety:
 powershell -ExecutionPolicy Bypass -File C:\Utils\dev-toolbox\scripts\check-dev-tools.ps1
 ```
 
-If an installed CLI reports that auth is missing, ask Jason to complete the
-matching interactive login before continuing:
+If an installed CLI reports that auth is missing, use an available authorized
+connector when it can perform the required operation within the approved scope.
+If the operation still requires CLI login, ask Jason to complete the matching
+interactive login and pause only the work that depends on it. Continue other
+authorized work that does not require that service. Do not initiate a login or
+change accounts or permissions without explicit approval.
+
+The matching CLI login commands are:
 
 - GitHub CLI: `gh auth login`
 - Google Apps Script: `clasp login`

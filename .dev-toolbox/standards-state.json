@@ -1,16 +1,8 @@
 {
     "schemaVersion":  1,
     "managedBy":  "dev-toolbox",
-    "updatedAt":  "2026-08-17T02:30:21.8398295Z",
+    "updatedAt":  "2026-12-04T01:44:50.9405092Z",
     "files":  {
-                  "AGENTS.md":  {
-                                    "source":  "standards/AGENTS.md",
-                                    "target":  "AGENTS.md",
-                                    "version":  "1.2.0",
-                                    "managementMode":  "ManagedBlock",
-                                    "appliedHash":  "e4d818a1f61fde1f6d87c2cc0c68d39402507951d553fc9756c8b94302a89dd4",
-                                    "appliedAt":  "2026-08-17T02:30:21.7917208Z"
-                                },
                   "AUTOMATION_STANDARD.md":  {
                                                  "source":  "standards/AUTOMATION_STANDARD.md",
                                                  "target":  "AUTOMATION_STANDARD.md",
@@ -18,6 +10,14 @@
                                                  "managementMode":  "WholeFile",
                                                  "appliedHash":  "7fde05d683097e8f62a9ecbdfa99ee64422d9ab96d00b2a2036a7bcddf361fe6",
                                                  "appliedAt":  "2026-08-17T02:30:21.8337239Z"
-                                             }
+                                             },
+                  "AGENTS.md":  {
+                                    "source":  "standards/AGENTS.md",
+                                    "target":  "AGENTS.md",
+                                    "version":  "1.3.1",
+                                    "managementMode":  "ManagedBlock",
+                                    "appliedHash":  "1eef2f532ed952512ea93771e58e2e0a9c8eee02fb2e81f3b16071196175590a",
+                                    "appliedAt":  "2026-12-04T01:44:50.9098137Z"
+                                }
               }
 }
